@@ -110,6 +110,47 @@ describe('MPowerDevice', () => {
     expect(client.exec).not.toHaveBeenCalled();
   });
 
+  test('backs off command failures after connecting and resets after a successful poll', async () => {
+    const now = jest.spyOn(Date, 'now');
+    try {
+      let time = 100000;
+      now.mockImplementation(() => time);
+      const client = makeClient();
+      client.exec.mockRejectedValueOnce(new Error('Unable to exec'))
+        .mockRejectedValueOnce(new Error('Unable to exec'))
+        .mockResolvedValueOnce({ stdout: '__relay_1__\nrelay=1', stderr: '', exitCode: 0 })
+        .mockRejectedValueOnce(new Error('Unable to exec'));
+      const device = new MPowerDevice('Strip', 'host', [1], 10, logger, {
+        host: 'host', auth: { method: 'password', username: 'admin', password: 'secret' },
+      }, client);
+      const availability = jest.fn();
+      device.onAvailability(availability);
+
+      await device.poll();
+      time += 9999;
+      await device.poll();
+      expect(client.exec).toHaveBeenCalledTimes(1);
+      time += 1;
+      await device.poll();
+      time += 19999;
+      await device.poll();
+      expect(client.exec).toHaveBeenCalledTimes(2);
+      time += 1;
+      await device.poll();
+      expect(device.getCachedRelayState(1)).toBe(true);
+      expect(availability.mock.calls).toEqual([[false], [true]]);
+      await device.poll();
+      time += 9999;
+      await device.poll();
+      expect(client.exec).toHaveBeenCalledTimes(4);
+      time += 1;
+      await device.poll();
+      expect(client.exec).toHaveBeenCalledTimes(5);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   test('publishes offline and recovered availability once per change', async () => {
     const client = makeClient();
     client.connect.mockRejectedValueOnce(new Error('host unreachable')).mockResolvedValue(undefined);

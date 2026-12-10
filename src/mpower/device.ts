@@ -32,8 +32,8 @@ export class MPowerDevice {
   private operation = Promise.resolve();
   private pollTimer?: ReturnType<typeof setTimeout>;
   private stopped = false;
-  private consecutiveConnectionFailures = 0;
-  private nextConnectionAttemptAt = 0;
+  private consecutivePollFailures = 0;
+  private nextPollAttemptAt = 0;
   private available?: boolean;
 
   constructor(
@@ -119,33 +119,27 @@ export class MPowerDevice {
   }
 
   async poll(): Promise<void> {
-    if (Date.now() < this.nextConnectionAttemptAt) return;
+    if (Date.now() < this.nextPollAttemptAt || this.stopped) return;
     try {
-      await this.enqueue(() => this.ensureConnected());
-      this.consecutiveConnectionFailures = 0;
-      this.nextConnectionAttemptAt = 0;
+      if (this.relays.length === 0) await this.enqueue(() => this.ensureConnected(false));
+      else await this.pollRelays();
+      this.consecutivePollFailures = 0;
+      this.nextPollAttemptAt = 0;
+      this.publishAvailability(true);
     } catch (error) {
-      this.consecutiveConnectionFailures += 1;
-      const retrySeconds = Math.min(300, this.pollIntervalSeconds * (2 ** (this.consecutiveConnectionFailures - 1)));
-      this.nextConnectionAttemptAt = Date.now() + retrySeconds * 1000;
+      this.consecutivePollFailures += 1;
+      const retrySeconds = Math.min(300, this.pollIntervalSeconds * (2 ** (this.consecutivePollFailures - 1)));
+      this.nextPollAttemptAt = Date.now() + retrySeconds * 1000;
       this.publishAvailability(false);
       this.logger.warn(
-        `Unable to connect to ${this.name} (${this.host}): ${(error as Error).message}; retrying in ${retrySeconds}s`,
+        `Unable to poll ${this.name} (${this.host}): ${(error as Error).message}; retrying in ${retrySeconds}s`,
       );
-      return;
-    }
-    if (this.stopped || this.relays.length === 0) return;
-    try {
-      await this.pollRelays();
-    } catch (error) {
-      this.logger.warn(`Unable to poll ${this.name}: ${(error as Error).message}`);
-      if (!this.client.getIsConnected()) this.publishAvailability(false);
     }
   }
 
   private pollRelays(): Promise<void> {
     return this.enqueue(async () => {
-      await this.ensureConnected();
+      await this.ensureConnected(false);
       const base = '/proc/power';
       const command = this.relays.flatMap(relay => [
         `printf '\n__relay_${relay}__\n'`,
@@ -183,10 +177,10 @@ export class MPowerDevice {
     this.pollTimer.unref();
   }
 
-  private async ensureConnected(): Promise<void> {
+  private async ensureConnected(publishSuccess = true): Promise<void> {
     try {
       if (!this.client.getIsConnected()) await this.client.connect();
-      this.publishAvailability(true);
+      if (publishSuccess) this.publishAvailability(true);
     } catch (error) {
       this.publishAvailability(false);
       throw error;
