@@ -56,6 +56,7 @@ export class MPowerDevice {
   async stop(): Promise<void> {
     this.stopped = true;
     if (this.pollTimer) clearTimeout(this.pollTimer);
+    await this.operation;
     await this.client.disconnect();
   }
 
@@ -133,41 +134,46 @@ export class MPowerDevice {
       );
       return;
     }
-    for (const relay of this.relays) {
-      try {
-        await this.pollRelay(relay);
-      } catch (error) {
-        this.logger.warn(`Unable to poll relay ${relay} on ${this.name}: ${(error as Error).message}`);
-        if (!this.client.getIsConnected()) {
-          this.publishAvailability(false);
-          this.logger.warn(`Polling interrupted for ${this.name}; reconnecting on the next cycle`);
-          break;
-        }
-      }
+    if (this.stopped || this.relays.length === 0) return;
+    try {
+      await this.pollRelays();
+    } catch (error) {
+      this.logger.warn(`Unable to poll ${this.name}: ${(error as Error).message}`);
+      if (!this.client.getIsConnected()) this.publishAvailability(false);
     }
   }
 
-  private pollRelay(relay: number): Promise<void> {
+  private pollRelays(): Promise<void> {
     return this.enqueue(async () => {
       await this.ensureConnected();
       const base = '/proc/power';
-      const command = [
+      const command = this.relays.flatMap(relay => [
+        `printf '\n__relay_${relay}__\n'`,
         `printf 'relay='; cat ${base}/relay${relay}`,
         `printf '\npower='; cat ${base}/active_pwr${relay}`,
         `printf '\nvoltage='; cat ${base}/v_rms${relay}`,
         `printf '\ncurrent='; cat ${base}/i_rms${relay}`,
         `printf '\npf='; cat ${base}/pf${relay}`,
-      ].join('; ');
-      const parsed = parseMultiFieldOutput((await this.client.exec(command)).stdout);
-      if (parsed.relay === undefined) throw new Error(`No relay state returned for relay ${relay}`);
-      this.publish(relay, parsed.relay);
-      const measurements: ElectricalMeasurements = {
-        activePower: parsed.activePower,
-        voltage: parsed.voltage,
-        current: parsed.current,
-        powerFactor: parsed.powerFactor,
-      };
-      for (const listener of this.measurementListeners.get(relay) ?? []) listener(measurements);
+      ]).join('; ');
+      const output = (await this.client.exec(command)).stdout;
+      const sections = output.split(/(?:^|\r?\n)__relay_(\d+)__\r?\n/);
+      const byRelay = new Map<number, string>();
+      for (let i = 1; i + 1 < sections.length; i += 2) byRelay.set(Number(sections[i]), sections[i + 1]);
+      for (const relay of this.relays) {
+        const parsed = parseMultiFieldOutput(byRelay.get(relay) ?? '');
+        if (parsed.relay === undefined) {
+          this.logger.warn(`Unable to poll relay ${relay} on ${this.name}: no relay state returned`);
+          continue;
+        }
+        this.publish(relay, parsed.relay);
+        const measurements: ElectricalMeasurements = {
+          activePower: parsed.activePower,
+          voltage: parsed.voltage,
+          current: parsed.current,
+          powerFactor: parsed.powerFactor,
+        };
+        for (const listener of this.measurementListeners.get(relay) ?? []) listener(measurements);
+      }
     });
   }
 

@@ -29,11 +29,7 @@ export interface CommandResult {
 export class SSHClient {
   private client: SSH2Client | null = null;
   private isConnected = false;
-  private commandQueue: Array<() => Promise<void>> = [];
-  private isProcessingQueue = false;
-  private reconnectAttempts = 0;
-  private maxReconnectAttempts = 5;
-  private reconnectDelay = 2000;
+  private connecting: Promise<void> | null = null;
 
   constructor(
     private config: SSHConnectionConfig,
@@ -48,12 +44,12 @@ export class SSHClient {
    * Does not expose credentials in logs or errors.
    */
   async connect(): Promise<void> {
-    return new Promise((resolve, reject) => {
+    if (this.connecting) return this.connecting;
+    const connecting = new Promise<void>((resolve, reject) => {
       if (this.isConnected) {
         resolve();
         return;
       }
-      this.client?.removeAllListeners();
       this.client?.end();
       const client = new SSH2Client();
       this.client = client;
@@ -61,6 +57,7 @@ export class SSHClient {
 
       const timeout = this.config.readyTimeout || 20000;
       const timeoutHandle = setTimeout(() => {
+        if (settled) return;
         settled = true;
         client.end();
         reject(new Error(
@@ -69,16 +66,21 @@ export class SSHClient {
       }, timeout);
 
       client.on('ready', () => {
+        if (settled || this.client !== client) {
+          client.end();
+          return;
+        }
         clearTimeout(timeoutHandle);
         settled = true;
         this.isConnected = true;
-        this.reconnectAttempts = 0;
         this.logger.info(`SSH client ready for ${this.deviceName}`);
         resolve();
       });
 
       client.on('error', (err: Error) => {
         clearTimeout(timeoutHandle);
+        if (this.client === client) this.isConnected = false;
+        client.end();
         const safeMessage = err.message.replace(/password|key|auth/gi, '[REDACTED]');
         if (!settled) {
           settled = true;
@@ -89,12 +91,17 @@ export class SSHClient {
       });
 
       client.on('close', () => {
-        this.isConnected = false;
+        if (this.client === client) this.isConnected = false;
+        if (!settled) {
+          settled = true;
+          clearTimeout(timeoutHandle);
+          reject(new Error(`SSH connection closed before ready for ${this.deviceName}`));
+        }
         this.logger.debug(`SSH connection closed for ${this.deviceName}`);
       });
 
       client.on('end', () => {
-        this.isConnected = false;
+        if (this.client === client) this.isConnected = false;
         this.logger.debug(`SSH connection ended for ${this.deviceName}`);
       });
 
@@ -104,9 +111,16 @@ export class SSHClient {
       } catch (err) {
         clearTimeout(timeoutHandle);
         settled = true;
+        client.end();
         reject(err);
       }
     });
+    this.connecting = connecting;
+    try {
+      await connecting;
+    } finally {
+      if (this.connecting === connecting) this.connecting = null;
+    }
   }
 
   /**
@@ -133,13 +147,14 @@ export class SSHClient {
       );
     }
 
+    const client = this.client;
     return new Promise((resolve, reject) => {
       const timeout = this.config.commandTimeout || 5000;
       let settled = false;
       const timeoutHandle = setTimeout(() => {
         settled = true;
-        this.isConnected = false;
-        this.client?.end();
+        if (this.client === client) this.isConnected = false;
+        client.end();
         reject(new Error(
           `Command timeout after ${timeout}ms for ${this.deviceName}`
         ));
@@ -149,18 +164,17 @@ export class SSHClient {
       let stderr = '';
       let exitCode: number | null = null;
 
-      if (!this.client) {
-        clearTimeout(timeoutHandle);
-        reject(new Error('SSH client lost during command execution'));
-        return;
-      }
-
-      this.client.exec(command, (err: Error | undefined, stream: ClientChannel) => {
+      client.exec(command, (err: Error | undefined, stream: ClientChannel) => {
+        if (settled) {
+          if (stream) stream.close();
+          return;
+        }
         if (err) {
           clearTimeout(timeoutHandle);
           if (settled) return;
           settled = true;
-          this.isConnected = false;
+          if (this.client === client) this.isConnected = false;
+          client.end();
           const safeMessage = err.message.replace(/password|key|auth/gi, '[REDACTED]');
           reject(new Error(
             `Failed to execute command on ${this.deviceName}: ${safeMessage}`

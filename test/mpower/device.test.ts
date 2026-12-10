@@ -56,7 +56,7 @@ describe('MPowerDevice', () => {
     const client = makeClient();
     client.getIsConnected.mockReturnValue(true);
     client.exec.mockResolvedValue({
-      stdout: 'relay=1\npower=53.2\nvoltage=121.4\ncurrent=0.44\npf=0.98',
+      stdout: '__relay_1__\nrelay=1\npower=53.2\nvoltage=121.4\ncurrent=0.44\npf=0.98',
       stderr: '',
       exitCode: 0,
     });
@@ -74,6 +74,26 @@ describe('MPowerDevice', () => {
       current: 0.44,
       powerFactor: 0.98,
     });
+  });
+
+  test('polls multiple relays with one command and isolates missing data', async () => {
+    const client = makeClient();
+    client.getIsConnected.mockReturnValue(true);
+    client.exec.mockResolvedValue({
+      stdout: '__relay_1__\nrelay=1\npower=20\n__relay_2__\nrelay=invalid\n__relay_3__\nrelay=0\npower=5',
+      stderr: '', exitCode: 0,
+    });
+    const device = new MPowerDevice('Strip', 'host', [1, 2, 3], 10, logger, {
+      host: 'host', auth: { method: 'password', username: 'admin', password: 'secret' },
+    }, client);
+    const listener = jest.fn();
+    device.onMeasurements(3, listener);
+    await device.poll();
+    expect(client.exec).toHaveBeenCalledTimes(1);
+    expect(device.getCachedRelayState(1)).toBe(true);
+    expect(device.getCachedRelayState(2)).toBeUndefined();
+    expect(device.getCachedRelayState(3)).toBe(false);
+    expect(listener).toHaveBeenCalledWith(expect.objectContaining({ activePower: 5 }));
   });
 
   test('attempts one connection per offline strip and backs off', async () => {

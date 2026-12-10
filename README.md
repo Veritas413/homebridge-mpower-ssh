@@ -2,6 +2,8 @@
 
 A Homebridge dynamic-platform plugin for controlling and monitoring legacy Ubiquiti mFi mPower smart power strips directly over SSH, without an mFi Controller.
 
+This project was primarily coded with [OpenAI Codex](https://developers.openai.com/codex/), with its direction, testing, and releases overseen by the project maintainer.
+
 ## Features
 
 - Per-relay on/off control and state polling
@@ -16,7 +18,7 @@ A Homebridge dynamic-platform plugin for controlling and monitoring legacy Ubiqu
 ## Requirements
 
 - Homebridge 2.4 or newer
-- Node.js 22.12 or newer in the Node 22 line, or Node.js 24
+- Node.js 22.12 or newer in the Node 22 line, Node.js 24, or Node.js 26
 - An mPower device reachable over SSH
 
 The mPower hardware is obsolete and requires legacy SSH algorithms. This plugin enables only the algorithms required by these devices: `diffie-hellman-group1-sha1`, `ssh-rsa`, and `aes128-cbc`. Use it only on a trusted local network and give each strip a dedicated, limited-purpose SSH account where possible.
@@ -101,6 +103,8 @@ If a release changes an accessory's Matter capabilities, Apple Home may retain i
 
 An unreachable strip does not block other configured strips. Retries use exponential backoff up to five minutes, and normal polling resumes automatically after reconnection. Accessories retain their last known state while reporting a fault or unreachable status.
 
+Each configured strip normally reuses one SSH connection, and each poll reads all its configured relays in one command. Increasing `pollInterval` reduces polling activity on the strip, at the cost of slower state and measurement updates.
+
 Relay changes log the transport, requested state, and result. For example:
 
 ```text
@@ -120,6 +124,8 @@ MPOWER_PASSWORD=your_password npm run probe -- --host 192.168.1.50 --username ad
 Run `npm run probe -- --help` for private-key and other options. Never include probe credentials or output containing sensitive information in a public issue.
 
 ## Development
+
+Most of the implementation and documentation in this repository were produced through maintainer-directed development with Codex. Contributions are still reviewed, tested, and accepted through the same process regardless of whether they are written by a person or with AI assistance.
 
 ```bash
 npm ci
