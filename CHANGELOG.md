@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+- Batch each strip's relay and measurement reads into one SSH command per poll.
+- Close failed SSH sessions and prevent stale connection events from disrupting a replacement session.
+- Add Node.js 26 to the supported engine range and CI matrix.
+- Refresh the development lockfile to Homebridge 2.5.1.
 - Restore the complete standard Apache License 2.0 text.
 - Document the project's maintainer-directed use of OpenAI Codex.
 

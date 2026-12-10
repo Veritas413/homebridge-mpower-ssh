@@ -173,7 +173,7 @@ One SSH connection per physical device is more efficient than a connection-per-o
 
 ### Command Batching
 
-For efficient polling, commands can be batched:
+Each poll batches the configured relays into one SSH command:
 
 ```
 Polling interval tick
@@ -186,13 +186,10 @@ Polling interval tick
 ### Reconnection Strategy
 
 ```
-Connection established
-  ↓ [connection lost or timeout]
-  ↓ Reconnect attempt 1 (wait 2s)
-  ↓ Reconnect attempt 2 (wait 2s)
-  ↓ ...
-  ↓ Max 5 attempts
-  ↓ [give up, log error, retry on next poll]
+Connection lost or timed out
+  ↓ Next poll attempts to reconnect
+  ↓ Failed attempts back off exponentially, up to five minutes
+  ↓ Successful connection resumes polling
 ```
 
 Key points:
