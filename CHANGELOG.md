@@ -2,14 +2,21 @@
 
 All notable changes to this project are documented here.
 
-## Unreleased
+## 1.0.2 - 2026-12-09
 
 - Batch each strip's relay and measurement reads into one SSH command per poll.
 - Close failed SSH sessions and prevent stale connection events from disrupting a replacement session.
-- Add Node.js 26 to the supported engine range and CI matrix.
 - Refresh the development lockfile to Homebridge 2.5.1.
+- Update compatible development dependencies to address audit findings.
 - Restore the complete standard Apache License 2.0 text.
 - Document the project's maintainer-directed use of OpenAI Codex.
+## 1.0.1 - 2026-11-04
+
+- Add Node.js 26 LTS support and CI coverage.
+- Refresh development dependencies to remove all critical and high-severity audit findings.
+- Update GitHub Actions checkout and Node setup actions to v7.
+- Add an npm trusted-publishing release workflow and maintainer release documentation.
+- Support Homebridge 2.4 or newer on Node.js 22, 24, or 26.
 
 ## 1.0.0
 
