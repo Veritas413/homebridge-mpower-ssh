@@ -2,6 +2,10 @@
 
 All notable changes to this project are documented here.
 
+## 1.0.3 - 2026-12-10
+
+- Back off polling when a strip accepts an SSH connection but rejects commands.
+
 ## 1.0.2 - 2026-12-09
 
 - Batch each strip's relay and measurement reads into one SSH command per poll.

@@ -101,7 +101,7 @@ If a release changes an accessory's Matter capabilities, Apple Home may retain i
 
 ## Offline devices and diagnostics
 
-An unreachable strip does not block other configured strips. Retries use exponential backoff up to five minutes, and normal polling resumes automatically after reconnection. Accessories retain their last known state while reporting a fault or unreachable status.
+An unreachable strip does not block other configured strips. Failed connection or polling attempts use exponential backoff up to five minutes, and normal polling resumes after a successful poll. Accessories retain their last known state while reporting a fault or unreachable status.
 
 Each configured strip normally reuses one SSH connection, and each poll reads all its configured relays in one command. Increasing `pollInterval` reduces polling activity on the strip, at the cost of slower state and measurement updates.
 
